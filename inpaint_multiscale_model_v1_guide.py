@@ -4,7 +4,7 @@
 import logging
 
 import cv2
-#import neuralgym as ng
+import neuralgym as ng
 import tensorflow as tf
 from tensorflow.contrib.framework.python.ops import arg_scope
 
@@ -17,13 +17,13 @@ from neuralgym.ops.gan_ops import random_interpolates
 
 from inpaint_ops import gen_conv, gen_deconv, dis_conv
 from inpaint_ops import random_bbox, bbox2mask, local_patch, brush_stroke_mask
-from inpaint_ops import resize_mask_like, contextual_attention, contextual_guide_attention_v3
+from inpaint_ops import resize_mask_like, contextual_attention, contextual_guide_attention
 
 
 logger = logging.getLogger()
 
 
-class InpaintCAModel_G(Model):
+class InpaintCAModel(Model):
     def __init__(self):
         super().__init__('InpaintCAModel')
 
@@ -41,8 +41,8 @@ class InpaintCAModel_G(Model):
         xin = x
         # downsample for 128 branch
         # todo: check whether value alter after resize
-        x_s = resize(x, scale=1/2, func=tf.compat.v1.image.resize_nearest_neighbor)
-        mask_s = resize(mask, scale=1/2, func=tf.compat.v1.image.resize_nearest_neighbor)
+        x_s = resize(x, scale=1/2, func=tf.image.resize_nearest_neighbor)
+        mask_s = resize(mask, scale=1/2, func=tf.image.resize_nearest_neighbor)
         xin_s = x_s
         offset_flow = None
 
@@ -103,6 +103,7 @@ class InpaintCAModel_G(Model):
             x_s = gen_conv(x_s, 4*cnum, 3, 2, name='pmconv4_downsample_s')
             x_s = gen_conv(x_s, 4*cnum, 3, 1, name='pmconv5_s')
             x_s = gen_conv(x_s, 4 * cnum, 3, 1, name='pmconv6_s', activation=tf.nn.relu)
+            #g_s = resize(guidance, scale=1/2, func=tf.image.resize_nearest_neighbor)
             x_s, offset_flow_s = contextual_attention(x_s, x_s, mask_r_s, 3, 1, rate=2)
             x_s = gen_conv(x_s, 4*cnum, 3, 1, name='pmconv9_s')
             x_s = gen_conv(x_s, 4*cnum, 3, 1, name='pmconv10_s')
@@ -168,7 +169,7 @@ class InpaintCAModel_G(Model):
             x = gen_conv(x, 4*cnum, 3, 1, name='pmconv5')
             x = gen_conv(x, 4*cnum, 3, 1, name='pmconv6',
                                 activation=tf.nn.relu)
-            x, offset_flow = contextual_guide_attention_v3(x, x, mask_r, guidance, 3, 1, rate=2)
+            x, offset_flow = contextual_guide_attention(x, x, mask_r, guidance, 3, 1, rate=2)
             x = gen_conv(x, 4*cnum, 3, 1, name='pmconv9')
             x = gen_conv(x, 4*cnum, 3, 1, name='pmconv10')
             pm = x
@@ -243,11 +244,11 @@ class InpaintCAModel_G(Model):
         x1_s1, x1_s2, x2_s1, x2_s2, offset_flow = self.build_inpaint_net(
             xin, mask, reuse=reuse, training=training,
             padding=FLAGS.padding)
-        mask_s = resize(mask, scale=1/2, func=tf.compat.v1.image.resize_nearest_neighbor)
+        mask_s = resize(mask, scale=1/2, func=tf.image.resize_nearest_neighbor)
         batch_incomplete_s = resize(batch_incomplete, scale=1/2,
-                                    func=tf.compat.v1.image.resize_nearest_neighbor)
+                                    func=tf.image.resize_nearest_neighbor)
         batch_pos_s = resize(batch_pos, scale=1/2,
-                             func=tf.compat.v1.image.resize_nearest_neighbor)
+                             func=tf.image.resize_nearest_neighbor)
         batch_predicted_x1 = x1_s2
         batch_predicted_x2 = x2_s2
         losses = {}
@@ -391,7 +392,9 @@ class InpaintCAModel_G(Model):
             batch_raw, masks_raw = tf.split(batch_data, 2, axis=2)
         masks = tf.cast(masks_raw[0:1, :, :, 0:1] > 127.5, tf.float32)
 
+        # for guide_v2
         #guidance = guide[0:1,:,:, 0:1]
+        # for guide_v1
         guidance = tf.cast(guide[0:1, :, :, 0:1] > 127.5, tf.float32)
         batch_pos = batch_raw / 127.5 - 1.
         batch_incomplete = batch_pos * (1. - masks)
